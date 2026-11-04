@@ -235,12 +235,22 @@ class ToolError(Exception):
     pass
 
 
+INBOX_TOOLS = {"check_inbox", "read_email"}
+
+
 class Toolbox:
     def __init__(self, db: Database, settings: Settings, queue: ActionQueue, google=None):
         self.db = db
         self.settings = settings
         self.queue = queue
         self.google = google
+
+    @property
+    def definitions(self) -> list[dict]:
+        """The tools offered to Claude; inbox tools only when inbox access was granted."""
+        if self.settings.google_read_inbox:
+            return TOOLS
+        return [t for t in TOOLS if t["name"] not in INBOX_TOOLS]
 
     # ---- dispatch ------------------------------------------------------
     async def run(self, name: str, args: dict) -> str:
@@ -654,7 +664,7 @@ class Toolbox:
                 raise ToolError(f"No upload {uid}.")
             attachments.append(up["local_path"])
         reply_header = thread_id = None
-        if reply_to_email_id:
+        if reply_to_email_id and self.settings.google_read_inbox:
             if not self.google:
                 raise ToolError("Google isn't connected.")
             original = await asyncio.to_thread(self.google.read_email, reply_to_email_id)

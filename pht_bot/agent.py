@@ -7,7 +7,7 @@ from datetime import datetime
 import anthropic
 
 from .config import Settings
-from .tools import TOOLS, Toolbox, ToolError
+from .tools import Toolbox, ToolError
 
 log = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ class Agent:
                     model=self.settings.model,
                     max_tokens=16000,
                     system=self.system,
-                    tools=TOOLS,
+                    tools=self.toolbox.definitions,
                     messages=convo.messages,
                     output_config={"effort": "medium"},
                     cache_control={"type": "ephemeral"},

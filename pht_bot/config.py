@@ -12,6 +12,10 @@ def _get(name: str, default: str = "") -> str:
     return os.environ.get(name, default).strip()
 
 
+def _on(value: str) -> bool:
+    return value.lower() in ("on", "true", "yes", "1")
+
+
 @dataclass
 class Settings:
     # Telegram
@@ -43,6 +47,7 @@ class Settings:
     # Google
     google_token_json: str
     google_token_file: Path
+    google_read_inbox: bool
 
     # Storage
     data_dir: Path
@@ -92,10 +97,11 @@ def load_settings() -> Settings:
         twilio_from=_get("TWILIO_FROM"),
         google_token_json=_get("GOOGLE_TOKEN_JSON"),
         google_token_file=Path(_get("GOOGLE_TOKEN_FILE", str(data_dir / "google_token.json"))),
+        google_read_inbox=_on(_get("GOOGLE_READ_INBOX", "on")),
         data_dir=data_dir,
         overdue_check_time=_get("OVERDUE_CHECK_TIME", "09:00"),
         appointment_reminder_time=_get("APPOINTMENT_REMINDER_TIME", "18:00"),
         backup_time=_get("BACKUP_TIME", "23:30"),
         reminder_gap_days=int(_get("REMINDER_GAP_DAYS", "7")),
-        appointment_reminders_enabled=_get("APPOINTMENT_REMINDERS", "on").lower() in ("on", "true", "yes", "1"),
+        appointment_reminders_enabled=_on(_get("APPOINTMENT_REMINDERS", "on")),
     )

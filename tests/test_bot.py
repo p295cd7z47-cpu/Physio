@@ -22,7 +22,8 @@ def make_settings(tmp_path, **overrides) -> Settings:
         business_email="hello@example.co.uk", bank_account_name="Jo Rider", bank_sort_code="12-34-56",
         bank_account_number="12345678", payment_terms_days=14, default_session_minutes=60,
         timezone=ZoneInfo("Europe/London"), twilio_account_sid="", twilio_auth_token="", twilio_from="",
-        google_token_json="", google_token_file=tmp_path / "token.json", data_dir=tmp_path,
+        google_token_json="", google_token_file=tmp_path / "token.json", google_read_inbox=True,
+        data_dir=tmp_path,
         overdue_check_time="09:00", appointment_reminder_time="18:00", backup_time="23:30",
         reminder_gap_days=7, appointment_reminders_enabled=True,
     )
@@ -208,6 +209,20 @@ async def test_save_report_uploads_photo(env, tmp_path):
                                               "upload_ids": [uid]})
     assert "1 file(s)" in msg
     assert env.google.uploads[0][1].endswith("Bella (#1)/Reports")
+
+
+def test_inbox_tools_hidden_when_inbox_access_off(env):
+    names = {t["name"] for t in env.tools.definitions}
+    assert {"check_inbox", "read_email"} <= names
+    env.settings.google_read_inbox = False
+    names = {t["name"] for t in env.tools.definitions}
+    assert "check_inbox" not in names and "send_email" in names
+
+
+def test_login_scopes():
+    from pht_bot.google_services import READ_INBOX_SCOPE, scopes
+    assert READ_INBOX_SCOPE in scopes(True)
+    assert READ_INBOX_SCOPE not in scopes(False)
 
 
 def test_chunks():

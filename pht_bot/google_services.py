@@ -13,13 +13,17 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 
-SCOPES = [
+READ_INBOX_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+BASE_SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/calendar",
     # drive.file only lets the bot see files and folders it created itself.
     "https://www.googleapis.com/auth/drive.file",
 ]
+
+
+def scopes(read_inbox: bool) -> list[str]:
+    return [*BASE_SCOPES, READ_INBOX_SCOPE] if read_inbox else list(BASE_SCOPES)
 
 ROOT_FOLDER = "Performance Horse Therapy"
 
@@ -32,7 +36,8 @@ def load_credentials(token_json: str, token_file: Path) -> Credentials | None:
         info = json.loads(token_file.read_text())
     if not info:
         return None
-    creds = Credentials.from_authorized_user_info(info, SCOPES)
+    # Use the scopes the token was granted with; asking for more on refresh would fail.
+    creds = Credentials.from_authorized_user_info(info)
     if not creds.valid and creds.refresh_token:
         creds.refresh(Request())
     return creds

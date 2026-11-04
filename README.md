@@ -49,18 +49,24 @@ There are five accounts to create, then the bot gets put online. Steps 3 and 6 a
 2. Under **Billing**, add a card and buy some credit. £10–20 lasts a long time for one person. Set a **monthly spend limit** too.
 3. Under **API keys**, create a key. That's your `ANTHROPIC_API_KEY`.
 
-### 3. Connect Google (15 minutes, free)
-Do this while signed in to your **work** Google account (e.g. hello@performancehorsetherapy.co.uk).
+### 3. Connect Google (20 minutes, free)
+This works with a **free Gmail account** (e.g. performancehorsetherapy@gmail.com) or a paid Google Workspace account. Do every step while signed in to your **business** Google account.
 1. Go to **console.cloud.google.com** and create a project called *PHT Assistant*.
 2. Under **APIs & Services → Library**, enable the **Gmail API**, **Google Calendar API** and **Google Drive API**.
-3. Under **APIs & Services → OAuth consent screen**, choose **Internal**, fill in the app name and your email, then save.
+3. Set up the **OAuth consent screen** (sometimes called **Google Auth Platform**):
+   - **Free Gmail:** choose **External** and fill in the app name and your email. Under **Audience**, tap **Publish app** so it says **In production**. If you skip this, Google signs the bot out every 7 days.
+   - **Google Workspace:** choose **Internal** instead. Nothing needs publishing.
 4. Under **APIs & Services → Credentials → Create credentials → OAuth client ID**, choose **Desktop app** and download the JSON file.
 5. On a computer with Python installed, run:
    ```
    pip install -r requirements.txt
    python scripts/google_login.py path/to/downloaded.json
    ```
-   A browser opens. Sign in with your work account and allow access. The script prints a long line of text, which is your `GOOGLE_TOKEN_JSON`.
+   A browser opens. Sign in with your business account.
+   - With a free Gmail, Google warns **"Google hasn't verified this app"**. That's expected, because it's your own app. Tap **Advanced → Go to PHT Assistant** and allow access.
+   - If Google refuses to allow inbox access, run the command again with `--no-inbox` on the end and set `GOOGLE_READ_INBOX=off`. The bot can still send emails, manage your calendar and use Drive. It just can't read your inbox for you.
+
+   The script prints a long line of text, which is your `GOOGLE_TOKEN_JSON`.
 
 The bot can only see Drive files it created itself (in a **Performance Horse Therapy** folder). It can't see the rest of your Drive.
 
