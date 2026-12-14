@@ -36,7 +36,7 @@ Just message me normally, for example:
 • "Send Bella the kissing spine programme, but only walk work in week 1"
 • Send a photo of a report sheet and say which horse it's for
 • After a visit, tap the microphone on your keyboard and talk me through it: "Bella's assessment today. \
-Owner says…" and I'll write it up as a report for you to check
+Owner says…" and I'll fill in your evaluation sheet for you to check
 • "Any new emails?"
 
 I never send anything to a client without showing you first – you'll get Send / Cancel buttons.
@@ -138,7 +138,7 @@ class Bot:
             await self.announce(context, chat_id, self.db.list_pending(only_unannounced=True))
 
     async def _show_files(self, context, chat_id: int) -> None:
-        """Send any PDFs the tools made for the owner to check, such as a draft assessment report."""
+        """Send any PDFs the tools made for the owner to check, such as a draft evaluation sheet."""
         for path, caption in self.toolbox.take_files_to_show():
             try:
                 with open(path, "rb") as f:
