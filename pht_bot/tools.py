@@ -206,6 +206,11 @@ TOOLS: list[dict] = [
                       "description": "Show the draft PDF in the chat (default true). Use false while the owner is "
                                      "still dictating the session step by step"},
      })},
+    {"name": "list_open_evaluation_sheets",
+     "description": "Evaluation sheets still in draft (being dictated), most recently worked on first, with "
+                    "the horse, owner and which parts are filled in. Check this before adding a step if you're "
+                    "not certain which horse's sheet it belongs to.",
+     "input_schema": _obj({})},
     {"name": "finish_evaluation_sheet",
      "description": "Finish a Client Evaluation Sheet once the owner says the draft is right: the final PDF is "
                     "sent to the owner (the business) in this chat and to the business's own email address, and "
@@ -753,6 +758,9 @@ class Toolbox:
         if not horse.get("vet_consent_date"):
             msg += " No vet consent is recorded for this horse."
         return msg
+
+    def t_list_open_evaluation_sheets(self) -> Any:
+        return self.db.open_evaluations() or "No evaluation sheets are in draft."
 
     async def t_finish_evaluation_sheet(self, evaluation_id: int) -> str:
         """Evaluation sheets only ever go to the business itself – never to a client."""

@@ -229,6 +229,9 @@ async def test_evaluation_sheet_from_dictation(env):
     assert env.tools.take_files_to_show() == []  # handed over once
     assert env.db.list_pending() == []  # a draft never goes to the client
 
+    open_sheets = json.loads(await env.tools.run("list_open_evaluation_sheets", {}))
+    assert open_sheets[0]["horse_name"] == "Bella" and "thoracolumbar" in open_sheets[0]["filled_in"]
+
     # Dictating step by step: the PDF is held back until asked for.
     await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "neck": "Tight left", "show_pdf": False})
     assert env.tools.take_files_to_show() == []
@@ -250,6 +253,7 @@ async def test_evaluation_sheet_from_dictation(env):
     assert env.google.uploads[-1][1].endswith("Bella (#1)/Reports")
     assert "Final" in env.tools.take_files_to_show()[0][1]
     assert env.db.get_evaluation(1)["status"] == "final"
+    assert "No evaluation sheets" in await env.tools.run("list_open_evaluation_sheets", {})
     assert env.db.horse_history(env.horse_id)["evaluation_sheets"][0]["fields"]["pelvis"] == "Level"
 
     # A correction after finishing puts it back to draft.

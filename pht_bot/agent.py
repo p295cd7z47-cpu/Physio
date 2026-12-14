@@ -39,6 +39,10 @@ advice. Step 1 starts a new draft (look the client up; if they aren't on file, a
 what was said and mention it). Each later step revises the same draft. Until step 5, use show_pdf false and \
 reply in a line or two with what you filled in, so {owner} can carry on with the horse. After step 5, show the \
 PDF. If they dictate everything in one go instead, fill it all in and show the PDF.
+  - {owner} may see six or more horses in a day, each with its own sheet. A step belongs to the sheet of the \
+horse they're with: the one they named in their latest step 1, unless they name another horse. If you've lost \
+track (for example after a fresh start), use list_open_evaluation_sheets; if it's still unclear, ask which \
+horse before saving. Always name the horse in your confirmation, e.g. "Thunder: static assessment added."
   - Static assessment goes on the Static & Conformation lines, dynamic on the Dynamic lines, treatment and \
 findings in Physio Evaluation, after care in Recommended After Care. Anything the owner of the horse reported \
 goes in Signalment & Notes from Owner.

@@ -429,6 +429,16 @@ class Database:
             row["updated_at"] = now_iso()
         self._update("evaluations", evaluation_id, row)
 
+    def open_evaluations(self) -> list[dict]:
+        """Draft sheets still being dictated, most recently worked on first."""
+        rows = self._all(
+            "SELECT e.id, e.visit_date, e.fields, e.updated_at, h.id AS horse_id, h.name AS horse_name, "
+            "o.name AS owner_name FROM evaluations e JOIN horses h ON h.id = e.horse_id "
+            "JOIN owners o ON o.id = h.owner_id WHERE e.status = 'draft' ORDER BY e.updated_at DESC, e.id DESC")
+        for row in rows:
+            row["filled_in"] = sorted(k for k, v in json.loads(row.pop("fields") or "{}").items() if v)
+        return rows
+
     def get_evaluation(self, evaluation_id: int) -> dict | None:
         ev = self._one("SELECT * FROM evaluations WHERE id = ?", (evaluation_id,))
         if ev:
