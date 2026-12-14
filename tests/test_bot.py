@@ -229,6 +229,10 @@ async def test_evaluation_sheet_from_dictation(env):
     assert env.tools.take_files_to_show() == []  # handed over once
     assert env.db.list_pending() == []  # a draft never goes to the client
 
+    # Dictating step by step: the PDF is held back until asked for.
+    await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "neck": "Tight left", "show_pdf": False})
+    assert env.tools.take_files_to_show() == []
+
     # Corrections only change what they mention; '' clears a line.
     await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "pelvis": "Level", "walk_trot": "",
                                                    "dictation": "pelvis level"})

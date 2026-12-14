@@ -202,6 +202,9 @@ TOOLS: list[dict] = [
          **{key: _str(EVALUATION_FIELD_HINTS.get(key, label)) for key, label in FIELD_LABELS.items()},
          "dictation": _str("The owner's dictated words, exactly as received, kept on file with the sheet. "
                            "When revising, only the new dictation"),
+         "show_pdf": {"type": "boolean",
+                      "description": "Show the draft PDF in the chat (default true). Use false while the owner is "
+                                     "still dictating the session step by step"},
      })},
     {"name": "finish_evaluation_sheet",
      "description": "Finish a Client Evaluation Sheet once the owner says the draft is right: the final PDF is "
@@ -708,7 +711,7 @@ class Toolbox:
 
     def t_draft_evaluation_sheet(self, horse_id: int | None = None, evaluation_id: int | None = None,
                                  session_date: str | None = None, appointment_id: int | None = None,
-                                 dictation: str | None = None, **fields) -> str:
+                                 dictation: str | None = None, show_pdf: bool = True, **fields) -> str:
         if session_date:
             try:
                 date.fromisoformat(session_date)
@@ -737,11 +740,14 @@ class Toolbox:
         ev = self._evaluation(evaluation_id)
         horse = self._horse(ev["horse_id"])
         path = self._render_evaluation(ev, horse)
-        self.files_to_show.append((path, f"Draft evaluation sheet for {horse['name']} (#{evaluation_id})"))
+        if show_pdf:
+            self.files_to_show.append((path, f"Draft evaluation sheet for {horse['name']} (#{evaluation_id})"))
+            msg = (f"Draft evaluation sheet #{evaluation_id} for {horse['name']} saved. The PDF will appear under "
+                   "your reply for the owner to check.")
+        else:
+            msg = f"Draft evaluation sheet #{evaluation_id} for {horse['name']} saved (PDF not shown yet)."
 
         empty = [label for key, label in FIELD_LABELS.items() if not ev["fields"].get(key)]
-        msg = (f"Draft evaluation sheet #{evaluation_id} for {horse['name']} made. The PDF will appear under your "
-               f"reply for the owner to check.")
         if empty:
             msg += f" Not filled in: {', '.join(empty)}."
         if not horse.get("vet_consent_date"):

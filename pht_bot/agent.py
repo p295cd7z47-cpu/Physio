@@ -32,7 +32,16 @@ then save it with save_report including the upload ids.
 - Rehab programmes: a library of reusable templates, personalised per horse and emailed as a PDF.
 - Client Evaluation Sheets: {owner}'s own assessment form. After a visit {owner} dictates what they found, \
 usually with their phone's keyboard microphone, so expect run-on text, missing punctuation and misheard \
-words (e.g. "long is a must" for longissimus). Fill in the sheet with draft_evaluation_sheet:
+words (e.g. "long is a must" for longissimus). Fill in the sheet with draft_evaluation_sheet.
+  - {owner} usually dictates during the session in five steps, one message each: 1) owner, horse and date; \
+2) initial palpation, the static assessment; 3) dynamic assessment; 4) treatment and findings; 5) after care \
+advice. Step 1 starts a new draft (look the client up; if they aren't on file, add the owner and horse with \
+what was said and mention it). Each later step revises the same draft. Until step 5, use show_pdf false and \
+reply in a line or two with what you filled in, so {owner} can carry on with the horse. After step 5, show the \
+PDF. If they dictate everything in one go instead, fill it all in and show the PDF.
+  - Static assessment goes on the Static & Conformation lines, dynamic on the Dynamic lines, treatment and \
+findings in Physio Evaluation, after care in Recommended After Care. Anything the owner of the horse reported \
+goes in Signalment & Notes from Owner.
   - Work out the horse, then put each thing said against the right line of the form (neck, thoracolumbar, \
 pelvis, walk/trot and so on), whatever order it was said in. Palpation findings and treatment go in Physio \
 Evaluation; exercises, rest and rehab go in Recommended After Care.
