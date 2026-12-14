@@ -1,4 +1,4 @@
-"""PDF generation for invoices and rehab programmes."""
+"""PDF generation for invoices and rehab programmes. The client evaluation sheet is in evaluation_sheet.py."""
 
 from datetime import date
 from pathlib import Path
@@ -35,6 +35,32 @@ def _fmt_date(iso: str) -> str:
     return date.fromisoformat(iso[:10]).strftime("%-d %B %Y")
 
 
+def _text_story(content: str, s: dict, heading_style: ParagraphStyle) -> list:
+    """Plain text to flowables: '#' lines become headings, '-', '*' or '•' lines become bullet points."""
+    bullet = ParagraphStyle("bullet", parent=s["body"], leftIndent=12, bulletIndent=2)
+    story = []
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            story.append(Spacer(1, 3 * mm))
+        elif stripped.startswith("#"):
+            story.append(Paragraph(_esc(stripped.lstrip("#").strip()), heading_style))
+        elif stripped[:1] in "-*•":
+            story.append(Paragraph(_esc(stripped[1:].strip()), bullet, bulletText="•"))
+        else:
+            story.append(Paragraph(_esc(stripped), s["body"]))
+    return story
+
+
+def _business_lines(settings: Settings) -> list[str]:
+    lines = [f"<b>{_esc(settings.business_name)}</b>"]
+    for extra in (settings.owner_name, settings.business_address, settings.business_phone,
+                  settings.business_email):
+        if extra:
+            lines.append(_esc(extra))
+    return lines
+
+
 def render_invoice(invoice: dict, settings: Settings, out_path: Path) -> Path:
     """Create a UK-style invoice PDF (not VAT registered, so no VAT lines)."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -44,14 +70,7 @@ def render_invoice(invoice: dict, settings: Settings, out_path: Path) -> Path:
                             title=f"Invoice {invoice['number']}", author=settings.business_name)
     story = []
 
-    from_lines = [f"<b>{_esc(settings.business_name)}</b>"]
-    if settings.owner_name:
-        from_lines.append(_esc(settings.owner_name))
-    if settings.business_address:
-        from_lines.append(_esc(settings.business_address))
-    for extra in (settings.business_phone, settings.business_email):
-        if extra:
-            from_lines.append(_esc(extra))
+    from_lines = _business_lines(settings)
 
     to_lines = [f"<b>{_esc(invoice['owner_name'])}</b>"]
     if invoice.get("owner_address"):
@@ -130,17 +149,7 @@ def render_rehab(title: str, horse_name: str, owner_name: str, content: str,
                   f"&nbsp;&nbsp; <b>Date:</b> {issued.strftime('%-d %B %Y')}", s["body"]),
         Spacer(1, 6 * mm),
     ]
-    bullet = ParagraphStyle("bullet", parent=s["body"], leftIndent=12, bulletIndent=2)
-    for line in content.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            story.append(Spacer(1, 3 * mm))
-        elif stripped.startswith("#"):
-            story.append(Paragraph(_esc(stripped.lstrip("#").strip()), s["h2"]))
-        elif stripped[:1] in "-*•":
-            story.append(Paragraph(_esc(stripped[1:].strip()), bullet, bulletText="•"))
-        else:
-            story.append(Paragraph(_esc(stripped), s["body"]))
+    story += _text_story(content, s, s["h2"])
     contact = settings.business_phone or settings.business_email
     footer = (f"If you have any concerns, or your horse's condition changes, stop the programme and "
               f"contact {_esc(settings.owner_name or settings.business_name)}"
@@ -149,3 +158,4 @@ def render_rehab(title: str, horse_name: str, owner_name: str, content: str,
               Paragraph(_esc(settings.business_name), s["small"])]
     doc.build(story)
     return out_path
+

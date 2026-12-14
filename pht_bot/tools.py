@@ -14,6 +14,8 @@ from typing import Any
 from .actions import ActionQueue
 from .config import Settings
 from .db import Database, pence_to_str, pounds_to_pence
+from .diagram_map import FINDINGS, MUSCLES, SIDES
+from .evaluation_sheet import FIELD_LABELS, render_evaluation_sheet
 from .pdfs import render_invoice, render_rehab
 
 log = logging.getLogger(__name__)
@@ -48,6 +50,14 @@ HORSE_PROPS = {
     "vet_practice": _str("Vet practice"),
     "vet_consent_date": _str("Date vet consent/referral was given, YYYY-MM-DD"),
     "notes": _str("Medical history, temperament, anything relevant"),
+}
+
+EVALUATION_FIELD_HINTS = {
+    "owner_notes": "Signalment & Notes from Owner: the owner's concerns and the horse's history in their words "
+                   "(age, breed, work and vet are added automatically)",
+    "physio_evaluation": "Physio Evaluation: palpation findings and the treatment given",
+    "aftercare": "Recommended After Care: rest, exercises and rehab for the owner, by week if given, and when "
+                 "to call the vet or rebook",
 }
 
 TOOLS: list[dict] = [
@@ -178,6 +188,47 @@ TOOLS: list[dict] = [
          "appointment_id": _int("Matching appointment id, if known"),
      }, ["horse_id", "visit_date", "summary", "transcription"])},
 
+    {"name": "draft_evaluation_sheet",
+     "description": "Fill in a Client Evaluation Sheet (the practice's own assessment form) from what the owner "
+                    "dictates after a visit, or revise a draft. Put each finding against the right line of the "
+                    "form; Physio Evaluation and Recommended After Care can use '- ' bullet points and '# ' "
+                    "sub-headings. The horse's signalment, owner and vet come from the records. A draft PDF is "
+                    "shown to the owner in the chat to check; nothing goes to the client. To revise, pass the "
+                    "evaluation_id and only the fields that change ('' clears one).",
+     "input_schema": _obj({
+         "horse_id": _int("Horse id (needed for a new sheet)"),
+         "evaluation_id": _int("Id of an existing draft to revise"),
+         "session_date": _str("Date of the session, YYYY-MM-DD (default today)"),
+         "appointment_id": _int("Matching appointment id, if known"),
+         **{key: _str(EVALUATION_FIELD_HINTS.get(key, label)) for key, label in FIELD_LABELS.items()},
+         "dictation": _str("The owner's dictated words, exactly as received, kept on file with the sheet. "
+                           "When revising, only the new dictation"),
+         "diagram_marks": {
+             "type": "array",
+             "description": "Muscles to highlight on the horse diagrams, from every finding on the sheet so far: "
+                            "tension (tight, tension, restricted, hypertonic) or sensitivity (sensitive, reactive, "
+                            "sore, tender). Always pass the complete list, as it replaces the previous one. Use "
+                            "side 'both' only for a midline area or when no side was said.",
+             "items": _obj({"muscle": {"type": "string", "enum": list(MUSCLES)},
+                            "side": {"type": "string", "enum": list(SIDES)},
+                            "finding": {"type": "string", "enum": list(FINDINGS)}},
+                           ["muscle", "side", "finding"])},
+         "show_pdf": {"type": "boolean",
+                      "description": "Show the draft PDF in the chat (default true). Use false while the owner is "
+                                     "still dictating the session step by step"},
+     })},
+    {"name": "list_open_evaluation_sheets",
+     "description": "Evaluation sheets still in draft (being dictated), most recently worked on first, with "
+                    "the horse, owner and which parts are filled in. Check this before adding a step if you're "
+                    "not certain which horse's sheet it belongs to.",
+     "input_schema": _obj({})},
+    {"name": "finish_evaluation_sheet",
+     "description": "Finish a Client Evaluation Sheet once the owner says the draft is right: the final PDF is "
+                    "sent to the owner (the business) in this chat and to the business's own email address, and "
+                    "filed in the horse's Google Drive folder. Evaluation sheets are never sent to clients or "
+                    "anyone else; the owner forwards them personally.",
+     "input_schema": _obj({"evaluation_id": _int("Evaluation sheet id")}, ["evaluation_id"])},
+
     {"name": "send_email",
      "description": "Prepare an email from the business address. The owner sees it and approves before it is "
                     "sent. To reply to an email, pass its id from check_inbox/read_email.",
@@ -244,6 +295,12 @@ class Toolbox:
         self.settings = settings
         self.queue = queue
         self.google = google
+        # PDFs to show the owner in Telegram after the current reply, as (path, caption).
+        self.files_to_show: list[tuple[str, str]] = []
+
+    def take_files_to_show(self) -> list[tuple[str, str]]:
+        files, self.files_to_show = self.files_to_show, []
+        return files
 
     @property
     def definitions(self) -> list[dict]:
@@ -653,6 +710,91 @@ class Toolbox:
         if missing:
             msg += f" Couldn't find upload(s): {', '.join(missing)}."
         return msg
+
+    # ---- client evaluation sheets ----------------------------------------
+    def _evaluation(self, evaluation_id: int) -> dict:
+        ev = self.db.get_evaluation(evaluation_id)
+        if not ev:
+            raise ToolError(f"No evaluation sheet {evaluation_id}.")
+        return ev
+
+    def _render_evaluation(self, ev: dict, horse: dict) -> str:
+        path = (self.settings.files_dir / "evaluations"
+                / f"{ev['visit_date']}_{horse['id']}_evaluation_{ev['id']}.pdf")
+        render_evaluation_sheet(ev, horse, self.settings, path)
+        self.db.update_evaluation(ev["id"], pdf_path=str(path))
+        return str(path)
+
+    def t_draft_evaluation_sheet(self, horse_id: int | None = None, evaluation_id: int | None = None,
+                                 session_date: str | None = None, appointment_id: int | None = None,
+                                 dictation: str | None = None, show_pdf: bool = True, **fields) -> str:
+        if session_date:
+            try:
+                date.fromisoformat(session_date)
+            except ValueError as exc:
+                raise ToolError(f"Couldn't read the date '{session_date}'. Use YYYY-MM-DD.") from exc
+        columns = {"appointment_id": appointment_id} if appointment_id else {}
+        if evaluation_id:
+            ev = self._evaluation(evaluation_id)
+            if ev["status"] == "final":
+                columns["status"] = "draft"  # changed after finishing: finish it again to file the new version
+            if horse_id and horse_id != ev["horse_id"]:
+                self._horse(horse_id)
+                columns["horse_id"] = horse_id
+            if session_date:
+                columns["visit_date"] = session_date
+            if dictation:
+                columns["dictation"] = "\n\n".join(d for d in (ev["dictation"], dictation) if d)
+            self.db.update_evaluation(evaluation_id, fields, **columns)
+        else:
+            if not horse_id:
+                raise ToolError("Say which horse the sheet is for (horse_id).")
+            self._horse(horse_id)
+            evaluation_id = self.db.add_evaluation(horse_id, session_date or self._today().isoformat(),
+                                                   {k: v for k, v in fields.items() if v},
+                                                   dictation=dictation, **columns)
+        ev = self._evaluation(evaluation_id)
+        horse = self._horse(ev["horse_id"])
+        path = self._render_evaluation(ev, horse)
+        if show_pdf:
+            self.files_to_show.append((path, f"Draft evaluation sheet for {horse['name']} (#{evaluation_id})"))
+            msg = (f"Draft evaluation sheet #{evaluation_id} for {horse['name']} saved. The PDF will appear under "
+                   "your reply for the owner to check.")
+        else:
+            msg = f"Draft evaluation sheet #{evaluation_id} for {horse['name']} saved (PDF not shown yet)."
+
+        empty = [label for key, label in FIELD_LABELS.items() if not ev["fields"].get(key)]
+        if empty:
+            msg += f" Not filled in: {', '.join(empty)}."
+        if not horse.get("vet_consent_date"):
+            msg += " No vet consent is recorded for this horse."
+        return msg
+
+    def t_list_open_evaluation_sheets(self) -> Any:
+        return self.db.open_evaluations() or "No evaluation sheets are in draft."
+
+    async def t_finish_evaluation_sheet(self, evaluation_id: int) -> str:
+        """Evaluation sheets only ever go to the business itself – never to a client."""
+        ev = self._evaluation(evaluation_id)
+        horse = self._horse(ev["horse_id"])
+        path = self._render_evaluation(ev, horse)
+        drive_id = await self._drive_upload(path, *self._horse_folder(horse), "Reports")
+        self.db.update_evaluation(evaluation_id, status="final", drive_file_id=drive_id)
+        self.files_to_show.append((path, f"Final evaluation sheet for {horse['name']} (#{evaluation_id})"))
+        done = ["final PDF is shown to the owner here", "filed in Google Drive" if drive_id else None]
+        own = self.settings.business_email
+        if own and self.google:
+            visit = date.fromisoformat(ev["visit_date"]).strftime("%-d %b %Y")
+            try:
+                await asyncio.to_thread(
+                    self.google.send_email, own, f"{horse['name']} – evaluation sheet {visit}",
+                    f"{horse['name']}'s evaluation sheet ({horse['owner_name']}), {visit}, is attached.", [path])
+                done.append(f"emailed to the business's own address ({own})")
+            except Exception as exc:
+                log.exception("Emailing evaluation sheet to the business failed")
+                done.append(f"couldn't email it to {own}: {exc}")
+        return (f"Evaluation sheet #{evaluation_id} for {horse['name']} finished: "
+                + "; ".join(d for d in done if d) + ". It has not been sent to the client.")
 
     # ---- email & text ----------------------------------------------------
     async def t_send_email(self, to: str, subject: str, body: str, upload_ids: list[int] | None = None,

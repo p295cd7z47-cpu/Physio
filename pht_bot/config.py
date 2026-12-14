@@ -59,6 +59,9 @@ class Settings:
     reminder_gap_days: int
     appointment_reminders_enabled: bool
 
+    # Letters after your name, printed under the logo on client evaluation sheets
+    owner_credentials: str = ""
+
     @property
     def db_path(self) -> Path:
         return self.data_dir / "pht.sqlite3"
@@ -104,4 +107,5 @@ def load_settings() -> Settings:
         backup_time=_get("BACKUP_TIME", "23:30"),
         reminder_gap_days=int(_get("REMINDER_GAP_DAYS", "7")),
         appointment_reminders_enabled=_on(_get("APPOINTMENT_REMINDERS", "on")),
+        owner_credentials=_get("OWNER_CREDENTIALS"),
     )

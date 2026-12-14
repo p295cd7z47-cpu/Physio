@@ -211,6 +211,95 @@ async def test_save_report_uploads_photo(env, tmp_path):
     assert env.google.uploads[0][1].endswith("Bella (#1)/Reports")
 
 
+async def test_evaluation_sheet_from_dictation(env):
+    env.db.update_horse(env.horse_id, breed="ISH", age="12", vet_name="Dr Patel", vet_practice="Oakfield Vets",
+                        vet_consent_date="2030-03-01")
+    msg = await env.tools.run("draft_evaluation_sheet", {
+        "horse_id": env.horse_id, "session_date": "2030-03-05",
+        "owner_notes": "Reluctant on the right canter lead",
+        "thoracolumbar": "Tight right longissimus T16 to L3",
+        "walk_trot": "Shorter right hind stride",
+        "aftercare": "# Week 1\n- Hack only",
+        "dictation": "bellas evaluation today owner says she wont take the right lead"})
+    assert "#1" in msg and "Not filled in:" in msg and "Pelvis" in msg
+    shown = env.tools.take_files_to_show()
+    assert len(shown) == 1 and "Bella" in shown[0][1]
+    with open(shown[0][0], "rb") as f:
+        assert f.read(4) == b"%PDF"
+    assert env.tools.take_files_to_show() == []  # handed over once
+    assert env.db.list_pending() == []  # a draft never goes to the client
+
+    open_sheets = json.loads(await env.tools.run("list_open_evaluation_sheets", {}))
+    assert open_sheets[0]["horse_name"] == "Bella" and "thoracolumbar" in open_sheets[0]["filled_in"]
+
+    # Dictating step by step: the PDF is held back until asked for.
+    await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "neck": "Tight left", "show_pdf": False})
+    assert env.tools.take_files_to_show() == []
+
+    # Corrections only change what they mention; '' clears a line.
+    await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "pelvis": "Level", "walk_trot": "",
+                                                   "dictation": "pelvis level"})
+    ev = env.db.get_evaluation(1)
+    assert ev["fields"]["pelvis"] == "Level" and "walk_trot" not in ev["fields"]
+    assert ev["fields"]["thoracolumbar"].startswith("Tight")
+    assert ev["dictation"].endswith("pelvis level") and ev["dictation"].startswith("bellas")
+    assert len(env.tools.take_files_to_show()) == 1
+
+    out = await env.tools.run("finish_evaluation_sheet", {"evaluation_id": 1})
+    assert "not been sent to the client" in out
+    assert env.db.list_pending() == []  # nothing queued for a client
+    assert [m["to"] for m in env.google.sent] == ["hello@example.co.uk"]  # only the business's own address
+    assert env.google.sent[0]["attachments"][0].endswith("evaluation_1.pdf")
+    assert env.google.uploads[-1][1].endswith("Bella (#1)/Reports")
+    assert "Final" in env.tools.take_files_to_show()[0][1]
+    assert env.db.get_evaluation(1)["status"] == "final"
+    assert "No evaluation sheets" in await env.tools.run("list_open_evaluation_sheets", {})
+    assert env.db.horse_history(env.horse_id)["evaluation_sheets"][0]["fields"]["pelvis"] == "Level"
+
+    # A correction after finishing puts it back to draft.
+    await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "pelvis": "Slightly low on the right"})
+    assert env.db.get_evaluation(1)["status"] == "draft"
+
+
+def test_evaluation_sheets_cannot_go_to_clients():
+    names = {t["name"] for t in TOOLS}
+    assert "finish_evaluation_sheet" in names and "send_evaluation_sheet" not in names
+    finish = next(t for t in TOOLS if t["name"] == "finish_evaluation_sheet")
+    assert set(finish["input_schema"]["properties"]) == {"evaluation_id"}  # no recipient can be given
+
+
+async def test_evaluation_sheet_needs_a_horse(env):
+    with pytest.raises(ToolError):
+        await env.tools.run("draft_evaluation_sheet", {"pelvis": "x"})
+    with pytest.raises(ToolError):
+        await env.tools.run("draft_evaluation_sheet", {"horse_id": 999})
+
+
+def test_evaluation_sheet_layouts(env, tmp_path):
+    from pht_bot.diagram_map import FINDINGS, MUSCLES, SIDES
+    from pht_bot.evaluation_sheet import render_evaluation_sheet
+
+    def pages(fields):
+        path = render_evaluation_sheet({"visit_date": "2030-03-05", "fields": fields},
+                                       env.db.get_horse(env.horse_id), env.settings, tmp_path / "e.pdf")
+        return path.read_bytes().count(b"/Type /Page\n")
+
+    assert pages({}) == 1  # no branding images: still renders
+
+    from PIL import Image
+    branding = env.settings.data_dir / "branding"
+    branding.mkdir()
+    Image.new("RGBA", (300, 200), (0, 0, 0, 255)).save(branding / "logo.png")
+    for name in ("horse_left.jpg", "horse_front_rear.jpg", "horse_right.jpg"):
+        Image.new("RGB", (300, 260), "white").save(branding / name)
+    assert pages({}) == 1
+    assert pages({"aftercare": "- Walk only", "physio_evaluation": "- Massage"}) == 1
+    marks = [{"muscle": m, "side": side, "finding": f} for m in MUSCLES for side in SIDES for f in FINDINGS]
+    assert pages({"diagram_marks": marks}) == 1  # every muscle, side and colour draws
+    long = "\n".join(f"- Finding {i}, with a fairly long description of what was felt" for i in range(60))
+    assert pages({"physio_evaluation": long, "aftercare": long, "owner_notes": long}) >= 2
+
+
 def test_inbox_tools_hidden_when_inbox_access_off(env):
     names = {t["name"] for t in env.tools.definitions}
     assert {"check_inbox", "read_email"} <= names
