@@ -51,7 +51,7 @@ SHEET_SECTIONS = [
     ]),
 ]
 FREE_TEXT_FIELDS = {
-    "owner_notes": "Signalment & Notes from Owner",
+    "owner_notes": "Horse Details & History",
     "physio_evaluation": "Physio Evaluation",
     "aftercare": "Recommended After Care",
 }
@@ -61,7 +61,8 @@ FIELD_LABELS = {**{k: label for _, items in SHEET_SECTIONS for k, label in items
 LEFT_X = 28
 LEFT_W = 302
 LEFT_TOP = 258
-NOTES_BOX = (LEFT_X, 50, 168, 138)  # x, top, width, height
+DETAILS_BOX = (LEFT_X - 4, 20, 172, 158)  # x, top, width, height of the box drawn top left
+NOTES_BOX = (LEFT_X + 3, 44, 158, 128)  # where the text goes inside it
 DIAGRAM_X, DIAGRAM_W = 392, 185
 AFTERCARE_BOX = (338, 634, 235, 190)
 BOTTOM = 18
@@ -222,14 +223,18 @@ def render_evaluation_sheet(evaluation: dict, horse: dict, settings: Settings, o
         c.saveState()
         c.setFillColor(INK)
         c.setFont("Helvetica", 10.5)
-        c.drawString(LEFT_X, PAGE_H - 36, "Signalment & Notes from")
-        c.drawString(LEFT_X, PAGE_H - 49, "Owner:")
+        bx, btop, bw, bh = DETAILS_BOX
+        c.setStrokeColor(colors.HexColor("#999999"))
+        c.rect(bx, PAGE_H - btop - bh, bw, bh)
+        c.setStrokeColor(INK)
+        heading = FREE_TEXT_FIELDS["owner_notes"]
+        hw = c.stringWidth(heading, "Helvetica", 10.5)
+        c.drawCentredString(bx + bw / 2, PAGE_H - 34, heading)
         c.setLineWidth(0.6)
-        c.line(LEFT_X, PAGE_H - 38, LEFT_X + c.stringWidth("Signalment & Notes from", "Helvetica", 10.5), PAGE_H - 38)
-        c.line(LEFT_X, PAGE_H - 51, LEFT_X + c.stringWidth("Owner:", "Helvetica", 10.5), PAGE_H - 51)
+        c.line(bx + (bw - hw) / 2, PAGE_H - 36, bx + (bw + hw) / 2, PAGE_H - 36)
         if notes_para:
             _, h = notes_para.wrap(nw, nh)
-            notes_para.drawOn(c, nx, PAGE_H - ntop - 6 - h)
+            notes_para.drawOn(c, nx, PAGE_H - ntop - h)
         else:
             c.setFont("Helvetica-Oblique", 8.5)
             c.setFillColor(FILL)
@@ -303,7 +308,7 @@ def render_evaluation_sheet(evaluation: dict, horse: dict, settings: Settings, o
                    *(_free_text(aftercare, s) if aftercare else [])]
     left_story = _left_story(fields, s)
     if not notes_para:
-        left_story = [Paragraph(_underlined("Signalment & Notes from Owner"), s["heading"]),
+        left_story = [Paragraph(_underlined(FREE_TEXT_FIELDS["owner_notes"]), s["heading"]),
                       *_free_text(notes_text, s), Spacer(1, 4), *left_story]
 
     templates = [PageTemplate("later", [full], onPage=later_pages)]

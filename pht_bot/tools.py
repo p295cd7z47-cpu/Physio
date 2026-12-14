@@ -53,7 +53,7 @@ HORSE_PROPS = {
 }
 
 EVALUATION_FIELD_HINTS = {
-    "owner_notes": "Signalment & Notes from Owner: the owner's concerns and the horse's history in their words "
+    "owner_notes": "Horse Details & History: the owner's concerns and the horse's history in their words "
                    "(age, breed, work and vet are added automatically)",
     "physio_evaluation": "Physio Evaluation: palpation findings and the treatment given",
     "aftercare": "Recommended After Care: rest, exercises and rehab for the owner, by week if given, and when "

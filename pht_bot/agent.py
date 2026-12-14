@@ -48,7 +48,7 @@ diagram_marks list (all marks so far, not just the new ones) so it's highlighted
 or joints that aren't in the list rather than guessing a nearby one.
   - Static assessment goes on the Static & Conformation lines, dynamic on the Dynamic lines, treatment and \
 findings in Physio Evaluation, after care in Recommended After Care. Anything the owner of the horse reported \
-goes in Signalment & Notes from Owner.
+goes in Horse Details & History.
   - Work out the horse, then put each thing said against the right line of the form (neck, thoracolumbar, \
 pelvis, walk/trot and so on), whatever order it was said in. Palpation findings and treatment go in Physio \
 Evaluation; exercises, rest and rehab go in Recommended After Care.
