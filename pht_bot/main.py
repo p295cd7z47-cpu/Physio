@@ -35,6 +35,8 @@ Just message me normally, for example:
 • "Who owes me money?"
 • "Send Bella the kissing spine programme, but only walk work in week 1"
 • Send a photo of a report sheet and say which horse it's for
+• After a visit, tap the microphone on your keyboard and talk me through it: "Bella's assessment today. \
+Owner says…" and I'll write it up as a report for you to check
 • "Any new emails?"
 
 I never send anything to a client without showing you first – you'll get Send / Cancel buttons.
@@ -132,7 +134,25 @@ class Bot:
                 typing.cancel()
             for chunk in _chunks(reply):
                 await msg.reply_text(chunk)
+            await self._show_files(context, chat_id)
             await self.announce(context, chat_id, self.db.list_pending(only_unannounced=True))
+
+    async def _show_files(self, context, chat_id: int) -> None:
+        """Send any PDFs the tools made for the owner to check, such as a draft assessment report."""
+        for path, caption in self.toolbox.take_files_to_show():
+            try:
+                with open(path, "rb") as f:
+                    await context.bot.send_document(chat_id, f, filename=Path(path).name, caption=caption)
+            except Exception:
+                log.exception("Couldn't send %s", path)
+                await context.bot.send_message(chat_id, f"⚠️ I made {caption.lower()} but couldn't show it here.")
+
+    async def on_voice(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not self._is_owner(update):
+            return
+        await update.message.reply_text(
+            "I can't listen to voice notes yet 🎙️ Instead, tap the microphone on your phone's keyboard and talk, "
+            "then send me the text it types.")
 
     async def _keep_typing(self, context, chat_id: int) -> None:
         try:
@@ -269,6 +289,7 @@ class Bot:
         app.add_handler(CommandHandler("new", self.cmd_new))
         app.add_handler(CommandHandler("pending", self.cmd_pending))
         app.add_handler(CallbackQueryHandler(self.on_button))
+        app.add_handler(MessageHandler(filters.VOICE | filters.AUDIO, self.on_voice))
         app.add_handler(MessageHandler(
             (filters.TEXT & ~filters.COMMAND) | filters.PHOTO | filters.Document.ALL, self.on_message))
 

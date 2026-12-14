@@ -211,6 +211,53 @@ async def test_save_report_uploads_photo(env, tmp_path):
     assert env.google.uploads[0][1].endswith("Bella (#1)/Reports")
 
 
+async def test_assessment_report_from_dictation(env):
+    env.db.update_horse(env.horse_id, breed="ISH", vet_name="Dr Patel", vet_practice="Oakfield Vets",
+                        vet_consent_date="2030-03-01")
+    msg = await env.tools.run("draft_assessment_report", {
+        "horse_id": env.horse_id, "visit_date": "2030-03-05",
+        "reason": "Reluctant on the right canter lead",
+        "findings": "- Tight right lumbar longissimus\n- Reduced lateral flexion to the right",
+        "recommendations": "# Week 1\n- Hack only",
+        "dictation": "bellas assessment today owner says she wont take the right lead"})
+    assert "#1" in msg and "Empty (left off the PDF)" in msg and "history" in msg
+    shown = env.tools.take_files_to_show()
+    assert len(shown) == 1 and "Bella" in shown[0][1]
+    with open(shown[0][0], "rb") as f:
+        assert f.read(4) == b"%PDF"
+    assert env.tools.take_files_to_show() == []  # handed over once
+    assert env.db.list_pending() == []  # a draft never goes to the client
+
+    # Corrections only change what they mention.
+    await env.tools.run("draft_assessment_report", {"evaluation_id": 1, "treatment": "- Massage, lumbar region"})
+    ev = env.db.get_evaluation(1)
+    assert ev["treatment"].startswith("- Massage") and ev["reason"] == "Reluctant on the right canter lead"
+    assert ev["dictation"].startswith("bellas assessment")
+    assert len(env.tools.take_files_to_show()) == 1
+
+    out = await env.tools.run("send_assessment_report", {"evaluation_id": 1})
+    assert "Waiting for the owner" in out
+    assert env.google.uploads[-1][1].endswith("Bella (#1)/Reports")
+    with pytest.raises(ToolError):  # no second copy while one is waiting
+        await env.tools.run("send_assessment_report", {"evaluation_id": 1})
+    action = env.db.list_pending()[0]
+    assert action["payload"]["to"] == "sarah@example.com"
+    assert action["payload"]["attachments"][0].endswith("assessment_1.pdf")
+    assert env.db.get_evaluation(1)["status"] == "draft"
+    await env.queue.approve(action["id"])
+    assert env.db.get_evaluation(1)["status"] == "sent"
+    assert env.db.horse_history(env.horse_id)["assessment_reports"][0]["id"] == 1
+    with pytest.raises(ToolError):  # sent reports aren't edited
+        await env.tools.run("draft_assessment_report", {"evaluation_id": 1, "findings": "x"})
+
+
+async def test_assessment_report_needs_a_horse(env):
+    with pytest.raises(ToolError):
+        await env.tools.run("draft_assessment_report", {"findings": "x"})
+    with pytest.raises(ToolError):
+        await env.tools.run("draft_assessment_report", {"horse_id": 999})
+
+
 def test_inbox_tools_hidden_when_inbox_access_off(env):
     names = {t["name"] for t in env.tools.definitions}
     assert {"check_inbox", "read_email"} <= names

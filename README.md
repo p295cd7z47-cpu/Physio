@@ -9,6 +9,7 @@ A private Telegram bot for running an equine physiotherapy practice. You message
 - **Sends appointment reminders**: every evening it prepares reminder texts for tomorrow's appointments.
 - **Files report sheets**: send a photo of a paper sheet and it types it up and files the photo in the horse's Drive folder.
 - **Handles rehab programmes**: keeps a library of templates, personalises one for a horse, and emails it as a PDF.
+- **Writes up assessments**: talk it through after a visit and it turns what you said into a client assessment report (history, observations, findings, treatment, rehab advice). You check the PDF in Telegram, then it emails it to the owner and files it in the horse's Drive folder.
 - **Handles email**: reads the business inbox, and drafts and sends emails and replies.
 
 **Nothing goes to a client without your OK.** Every email and text appears in Telegram with **✅ Send** and **✖️ Cancel** buttons.
@@ -30,6 +31,8 @@ Things you can say:
 > Save this as a template called "Hind limb strengthening – 4 week": …
 >
 > Send Bella the kissing spine programme, but walk only in week 1
+>
+> *(tap the microphone on your keyboard)* Bella's assessment today. Sarah says she won't take the right lead and she's been tail swishing…
 >
 > Any new emails from clients?
 
@@ -105,6 +108,7 @@ Any always-on server that runs Docker works too (Fly.io, a small VPS, or a Raspb
 - **23:30**: your records are backed up to Google Drive → *Performance Horse Therapy / Backups*.
 
 ## Good to know
+- **Dictating reports:** for now, use the microphone on your phone's keyboard, so Telegram receives text. The bot can't listen to Telegram voice notes yet; that's planned.
 - **Only you can use it.** The bot ignores everyone except your Telegram account.
 - **Vet consent:** under the Veterinary Surgeons Act, you need the vet's consent before treating. The bot records it per horse and reminds you if it's missing.
 - **Data protection:** you're holding clients' personal details. Check whether you need to pay the ICO data protection fee (ico.org.uk). Most small businesses do, and it's about £40–60 a year.

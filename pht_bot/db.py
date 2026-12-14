@@ -1,4 +1,5 @@
-"""SQLite storage for clients, horses, bookings, invoices, rehab programmes and reports.
+"""SQLite storage for clients, horses, bookings, invoices, rehab programmes, reports and
+assessment (evaluation) reports.
 
 Money is stored as whole pence to avoid rounding errors.
 """
@@ -103,6 +104,27 @@ CREATE TABLE IF NOT EXISTS reports (
     transcription TEXT,
     drive_file_ids TEXT,
     created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evaluations (
+    id INTEGER PRIMARY KEY,
+    horse_id INTEGER NOT NULL REFERENCES horses(id),
+    appointment_id INTEGER REFERENCES appointments(id),
+    visit_date TEXT NOT NULL,
+    reason TEXT,
+    history TEXT,
+    observations TEXT,
+    findings TEXT,
+    treatment TEXT,
+    recommendations TEXT,
+    next_steps TEXT,
+    dictation TEXT,
+    status TEXT NOT NULL DEFAULT 'draft',
+    pdf_path TEXT,
+    drive_file_id TEXT,
+    sent_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS uploads (
@@ -392,6 +414,26 @@ class Database:
             "drive_file_ids": json.dumps(drive_file_ids), "created_at": now_iso(),
         })
 
+    # ---- assessment (evaluation) reports ---------------------------------
+    EVALUATION_SECTIONS = ("reason", "history", "observations", "findings", "treatment",
+                           "recommendations", "next_steps")
+    EVALUATION_FIELDS = ("horse_id", "appointment_id", "visit_date", *EVALUATION_SECTIONS, "dictation",
+                         "status", "pdf_path", "drive_file_id", "sent_at")
+
+    def add_evaluation(self, horse_id: int, visit_date: str, **fields: Any) -> int:
+        values = {k: v for k, v in fields.items() if k in self.EVALUATION_FIELDS}
+        values.update(horse_id=horse_id, visit_date=visit_date, created_at=now_iso(), updated_at=now_iso())
+        return self._insert("evaluations", values)
+
+    def update_evaluation(self, evaluation_id: int, **fields: Any) -> None:
+        values = {k: v for k, v in fields.items() if k in self.EVALUATION_FIELDS}
+        if values:
+            values["updated_at"] = now_iso()
+        self._update("evaluations", evaluation_id, values)
+
+    def get_evaluation(self, evaluation_id: int) -> dict | None:
+        return self._one("SELECT * FROM evaluations WHERE id = ?", (evaluation_id,))
+
     def horse_history(self, horse_id: int) -> dict:
         return {
             "horse": self.get_horse(horse_id),
@@ -399,6 +441,9 @@ class Database:
             "reports": self._all(
                 "SELECT id, visit_date, summary, transcription FROM reports WHERE horse_id = ? "
                 "ORDER BY visit_date DESC LIMIT 10", (horse_id,)),
+            "assessment_reports": self._all(
+                "SELECT id, visit_date, status, sent_at, findings, recommendations FROM evaluations "
+                "WHERE horse_id = ? ORDER BY visit_date DESC, id DESC LIMIT 10", (horse_id,)),
             "rehab_sent": self._all(
                 "SELECT id, title, sent_at FROM rehab_sent WHERE horse_id = ? ORDER BY sent_at DESC LIMIT 10",
                 (horse_id,)),

@@ -1,4 +1,4 @@
-"""PDF generation for invoices and rehab programmes."""
+"""PDF generation for invoices, rehab programmes and assessment reports."""
 
 from datetime import date
 from pathlib import Path
@@ -7,7 +7,7 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .config import Settings
 from .db import pence_to_str
@@ -35,6 +35,32 @@ def _fmt_date(iso: str) -> str:
     return date.fromisoformat(iso[:10]).strftime("%-d %B %Y")
 
 
+def _text_story(content: str, s: dict, heading_style: ParagraphStyle) -> list:
+    """Plain text to flowables: '#' lines become headings, '-', '*' or '•' lines become bullet points."""
+    bullet = ParagraphStyle("bullet", parent=s["body"], leftIndent=12, bulletIndent=2)
+    story = []
+    for line in content.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            story.append(Spacer(1, 3 * mm))
+        elif stripped.startswith("#"):
+            story.append(Paragraph(_esc(stripped.lstrip("#").strip()), heading_style))
+        elif stripped[:1] in "-*•":
+            story.append(Paragraph(_esc(stripped[1:].strip()), bullet, bulletText="•"))
+        else:
+            story.append(Paragraph(_esc(stripped), s["body"]))
+    return story
+
+
+def _business_lines(settings: Settings) -> list[str]:
+    lines = [f"<b>{_esc(settings.business_name)}</b>"]
+    for extra in (settings.owner_name, settings.business_address, settings.business_phone,
+                  settings.business_email):
+        if extra:
+            lines.append(_esc(extra))
+    return lines
+
+
 def render_invoice(invoice: dict, settings: Settings, out_path: Path) -> Path:
     """Create a UK-style invoice PDF (not VAT registered, so no VAT lines)."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -44,14 +70,7 @@ def render_invoice(invoice: dict, settings: Settings, out_path: Path) -> Path:
                             title=f"Invoice {invoice['number']}", author=settings.business_name)
     story = []
 
-    from_lines = [f"<b>{_esc(settings.business_name)}</b>"]
-    if settings.owner_name:
-        from_lines.append(_esc(settings.owner_name))
-    if settings.business_address:
-        from_lines.append(_esc(settings.business_address))
-    for extra in (settings.business_phone, settings.business_email):
-        if extra:
-            from_lines.append(_esc(extra))
+    from_lines = _business_lines(settings)
 
     to_lines = [f"<b>{_esc(invoice['owner_name'])}</b>"]
     if invoice.get("owner_address"):
@@ -130,22 +149,83 @@ def render_rehab(title: str, horse_name: str, owner_name: str, content: str,
                   f"&nbsp;&nbsp; <b>Date:</b> {issued.strftime('%-d %B %Y')}", s["body"]),
         Spacer(1, 6 * mm),
     ]
-    bullet = ParagraphStyle("bullet", parent=s["body"], leftIndent=12, bulletIndent=2)
-    for line in content.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            story.append(Spacer(1, 3 * mm))
-        elif stripped.startswith("#"):
-            story.append(Paragraph(_esc(stripped.lstrip("#").strip()), s["h2"]))
-        elif stripped[:1] in "-*•":
-            story.append(Paragraph(_esc(stripped[1:].strip()), bullet, bulletText="•"))
-        else:
-            story.append(Paragraph(_esc(stripped), s["body"]))
+    story += _text_story(content, s, s["h2"])
     contact = settings.business_phone or settings.business_email
     footer = (f"If you have any concerns, or your horse's condition changes, stop the programme and "
               f"contact {_esc(settings.owner_name or settings.business_name)}"
               + (f" on {_esc(contact)}" if contact else "") + " or your vet.")
     story += [Spacer(1, 8 * mm), Paragraph(footer, s["small"]),
               Paragraph(_esc(settings.business_name), s["small"])]
+    doc.build(story)
+    return out_path
+
+
+EVALUATION_HEADINGS = (
+    ("reason", "Reason for visit"),
+    ("history", "History"),
+    ("observations", "Observations"),
+    ("findings", "Findings"),
+    ("treatment", "Treatment given"),
+    ("recommendations", "Rehab recommendations"),
+    ("next_steps", "Next steps"),
+)
+
+
+def render_evaluation(evaluation: dict, horse: dict, settings: Settings, out_path: Path) -> Path:
+    """An assessment report for the owner: horse, owner and vet details, then one section per part of the
+    assessment. Section text uses the same plain-text format as rehab programmes; empty sections are left out."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    s = _styles()
+    subheading = ParagraphStyle("subheading", parent=s["body"], fontName="Helvetica-Bold", textColor=BRAND,
+                                spaceBefore=4)
+    doc = SimpleDocTemplate(str(out_path), pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm,
+                            topMargin=16 * mm, bottomMargin=16 * mm,
+                            title=f"Assessment report – {horse['name']}", author=settings.business_name)
+
+    header = Table([[Paragraph("ASSESSMENT REPORT", s["title"]),
+                     Paragraph("<br/>".join(_business_lines(settings)), s["body"])]],
+                   colWidths=[95 * mm, 79 * mm])
+    header.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+
+    def box(label: str, rows: list[tuple[str, str | None]]) -> Paragraph:
+        lines = [f"<b>{label}</b>"] + [f"{name}: {_esc(value)}" for name, value in rows if value]
+        return Paragraph("<br/>".join(lines), s["body"])
+
+    vet = ", ".join(v for v in (horse.get("vet_name"), horse.get("vet_practice")) if v)
+    consent = horse.get("vet_consent_date")
+    details = Table([[
+        box("Horse", [("Name", horse["name"]), ("Breed", horse.get("breed")), ("Age", horse.get("age")),
+                      ("Work", horse.get("discipline"))]),
+        box("Owner", [("Name", horse.get("owner_name")), ("Phone", horse.get("owner_phone")),
+                      ("Email", horse.get("owner_email")), ("Yard", horse.get("yard_address"))]),
+        box("Visit", [("Date", _fmt_date(evaluation["visit_date"])), ("Vet", vet),
+                      ("Vet consent", _fmt_date(consent) if consent else None)]),
+    ]], colWidths=[52 * mm, 66 * mm, 56 * mm])
+    details.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOX", (0, 0), (-1, -1), 0.5, BRAND),
+        ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.HexColor("#cccccc")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f2f6f7")),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]))
+    story = [header, Spacer(1, 6 * mm), details, Spacer(1, 4 * mm)]
+
+    for key, heading in EVALUATION_HEADINGS:
+        text = (evaluation.get(key) or "").strip()
+        if not text:
+            continue
+        body = _text_story(text, s, subheading)
+        # Keep each heading with the start of its section rather than stranding it at the foot of a page.
+        story.append(KeepTogether([Paragraph(heading, s["h2"]), *body[:2]]))
+        story += body[2:]
+
+    who = _esc(settings.owner_name or settings.business_name)
+    contact = settings.business_phone or settings.business_email
+    consent_note = " carried out with the consent of your horse's vet" if consent else ""
+    footer = (f"This report records a physiotherapy assessment{consent_note}. "
+              "It is not a veterinary diagnosis. If your horse's condition changes, please contact "
+              f"{who}" + (f" on {_esc(contact)}" if contact else "") + " or your vet.")
+    story += [Spacer(1, 8 * mm), Paragraph(footer, s["small"]), Paragraph(_esc(settings.business_name), s["small"])]
     doc.build(story)
     return out_path

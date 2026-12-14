@@ -14,7 +14,7 @@ from typing import Any
 from .actions import ActionQueue
 from .config import Settings
 from .db import Database, pence_to_str, pounds_to_pence
-from .pdfs import render_invoice, render_rehab
+from .pdfs import render_evaluation, render_invoice, render_rehab
 
 log = logging.getLogger(__name__)
 
@@ -178,6 +178,34 @@ TOOLS: list[dict] = [
          "appointment_id": _int("Matching appointment id, if known"),
      }, ["horse_id", "visit_date", "summary", "transcription"])},
 
+    {"name": "draft_assessment_report",
+     "description": "Make (or revise) a client assessment report, also called an evaluation report, from what "
+                    "the owner dictates after a visit. Sort their words into the sections below as plain text "
+                    "('- ' for bullet points, '# ' for a sub-heading such as Static/Dynamic or Week 1). The "
+                    "horse, owner and vet details are filled in from the records. A draft PDF is shown to the "
+                    "owner in the chat to check; nothing goes to the client. To change a draft, pass its "
+                    "evaluation_id and only the sections that change.",
+     "input_schema": _obj({
+         "horse_id": _int("Horse id (needed for a new report)"),
+         "evaluation_id": _int("Id of an existing draft to revise"),
+         "visit_date": _str("Date of the visit, YYYY-MM-DD (default today)"),
+         "appointment_id": _int("Matching appointment id, if known"),
+         "reason": _str("Reason for the visit / owner's concerns"),
+         "history": _str("Relevant history: work, previous injuries, vet, saddle, teeth, shoeing"),
+         "observations": _str("What was seen: static conformation and posture, then dynamic (in hand, lunge, ridden)"),
+         "findings": _str("Palpation and assessment findings"),
+         "treatment": _str("Treatment given today"),
+         "recommendations": _str("Rehab recommendations and exercises for the owner, by week if given"),
+         "next_steps": _str("Follow-up: next visit, when to call the vet, anything to watch for"),
+         "dictation": _str("The owner's dictated words, exactly as received, kept on file with the report"),
+     })},
+    {"name": "send_assessment_report",
+     "description": "Prepare an email to the horse's owner with a finished assessment report PDF attached, and "
+                    "file the PDF in the horse's Google Drive folder. Only use once the owner has said the draft "
+                    "is right. The owner approves the email before it is sent.",
+     "input_schema": _obj({"evaluation_id": _int("Assessment report id"),
+                           "email_message": _str("Short covering email body")}, ["evaluation_id"])},
+
     {"name": "send_email",
      "description": "Prepare an email from the business address. The owner sees it and approves before it is "
                     "sent. To reply to an email, pass its id from check_inbox/read_email.",
@@ -244,6 +272,12 @@ class Toolbox:
         self.settings = settings
         self.queue = queue
         self.google = google
+        # PDFs to show the owner in Telegram after the current reply, as (path, caption).
+        self.files_to_show: list[tuple[str, str]] = []
+
+    def take_files_to_show(self) -> list[tuple[str, str]]:
+        files, self.files_to_show = self.files_to_show, []
+        return files
 
     @property
     def definitions(self) -> list[dict]:
@@ -653,6 +687,83 @@ class Toolbox:
         if missing:
             msg += f" Couldn't find upload(s): {', '.join(missing)}."
         return msg
+
+    # ---- assessment (evaluation) reports ---------------------------------
+    def _evaluation(self, evaluation_id: int) -> dict:
+        ev = self.db.get_evaluation(evaluation_id)
+        if not ev:
+            raise ToolError(f"No assessment report {evaluation_id}.")
+        return ev
+
+    def _render_evaluation(self, ev: dict, horse: dict) -> str:
+        path = (self.settings.files_dir / "assessments"
+                / f"{ev['visit_date']}_{horse['id']}_assessment_{ev['id']}.pdf")
+        render_evaluation(ev, horse, self.settings, path)
+        self.db.update_evaluation(ev["id"], pdf_path=str(path))
+        return str(path)
+
+    def t_draft_assessment_report(self, horse_id: int | None = None, evaluation_id: int | None = None,
+                                  visit_date: str | None = None, **fields) -> str:
+        if visit_date:
+            try:
+                date.fromisoformat(visit_date)
+            except ValueError as exc:
+                raise ToolError(f"Couldn't read the date '{visit_date}'. Use YYYY-MM-DD.") from exc
+        if evaluation_id:
+            ev = self._evaluation(evaluation_id)
+            if ev["status"] == "sent":
+                raise ToolError(f"Report {evaluation_id} has already been sent. Draft a new one instead.")
+            if horse_id and horse_id != ev["horse_id"]:
+                self._horse(horse_id)
+                fields["horse_id"] = horse_id
+            if visit_date:
+                fields["visit_date"] = visit_date
+            self.db.update_evaluation(evaluation_id, **fields)
+        else:
+            if not horse_id:
+                raise ToolError("Say which horse the report is for (horse_id).")
+            self._horse(horse_id)
+            evaluation_id = self.db.add_evaluation(horse_id, visit_date or self._today().isoformat(), **fields)
+        ev = self._evaluation(evaluation_id)
+        horse = self._horse(ev["horse_id"])
+        path = self._render_evaluation(ev, horse)
+        self.files_to_show.append((path, f"Draft assessment report for {horse['name']} (#{evaluation_id})"))
+
+        filled = [k for k in self.db.EVALUATION_SECTIONS if (ev.get(k) or "").strip()]
+        empty = [k for k in self.db.EVALUATION_SECTIONS if k not in filled]
+        msg = (f"Draft assessment report #{evaluation_id} for {horse['name']} made. The PDF will appear under your "
+               f"reply for the owner to check. Sections filled: {', '.join(filled) or 'none'}.")
+        if empty:
+            msg += f" Empty (left off the PDF): {', '.join(empty)}."
+        if not horse.get("vet_consent_date"):
+            msg += " No vet consent is recorded for this horse."
+        return msg
+
+    async def t_send_assessment_report(self, evaluation_id: int, email_message: str | None = None) -> str:
+        ev = self._evaluation(evaluation_id)
+        horse = self._horse(ev["horse_id"])
+        if not horse["owner_email"]:
+            raise ToolError(f"No email address for {horse['owner_name']}. Add one with update_owner first.")
+        if self.db.has_pending_ref(f"assessment_email:{evaluation_id}"):
+            raise ToolError(f"An email with report {evaluation_id} is already waiting for approval.")
+        path = self._render_evaluation(ev, horse)
+        drive_id = await self._drive_upload(path, *self._horse_folder(horse), "Reports")
+        if drive_id:
+            self.db.update_evaluation(evaluation_id, drive_file_id=drive_id)
+        first = horse["owner_name"].split(" ")[0]
+        visit = date.fromisoformat(ev["visit_date"]).strftime("%-d %B")
+        body = email_message.strip() if email_message else (
+            f"Hi {first},\n\nThank you for having me out to see {horse['name']} on {visit}. Please find attached "
+            "my assessment report, including the exercises we talked about. Do get in touch if you have any "
+            "questions, or if anything changes.")
+        if not body.rstrip().endswith(self.settings.business_name):
+            body += f"\n\nBest wishes,\n{self._sign_off()}"
+        subject = f"{horse['name']} – assessment report {date.fromisoformat(ev['visit_date']).strftime('%-d %b %Y')}"
+        aid = self.queue.queue_email(horse["owner_email"], subject, body, [path],
+                                     after=[{"type": "evaluation_sent", "evaluation_id": evaluation_id}],
+                                     ref=f"assessment_email:{evaluation_id}")
+        return (f"Email #{aid} with {horse['name']}'s assessment report prepared for {horse['owner_name']}. "
+                "Waiting for the owner to tap Send.")
 
     # ---- email & text ----------------------------------------------------
     async def t_send_email(self, to: str, subject: str, body: str, upload_ids: list[int] | None = None,
