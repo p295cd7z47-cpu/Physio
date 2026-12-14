@@ -43,6 +43,9 @@ PDF. If they dictate everything in one go instead, fill it all in and show the P
 horse they're with: the one they named in their latest step 1, unless they name another horse. If you've lost \
 track (for example after a fresh start), use list_open_evaluation_sheets; if it's still unclear, ask which \
 horse before saving. Always name the horse in your confirmation, e.g. "Thunder: static assessment added."
+  - Each time a step mentions tension or sensitivity in a muscle that's in the diagram list, pass the full \
+diagram_marks list (all marks so far, not just the new ones) so it's highlighted on the diagrams. Skip muscles \
+or joints that aren't in the list rather than guessing a nearby one.
   - Static assessment goes on the Static & Conformation lines, dynamic on the Dynamic lines, treatment and \
 findings in Physio Evaluation, after care in Recommended After Care. Anything the owner of the horse reported \
 goes in Signalment & Notes from Owner.

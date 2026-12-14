@@ -5,6 +5,7 @@ evaluation down the left, horse diagrams down the right and the after care box b
 right. Anything that doesn't fit carries on over the page.
 """
 
+import math
 from datetime import date
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from reportlab.platypus import (BaseDocTemplate, FrameBreak, Frame, KeepTogether
                                 Paragraph, Spacer)
 
 from .config import Settings
+from .diagram_map import shapes_for
 from .pdfs import _esc, _text_story
 
 # The logo and horse diagrams (logo.png, horse_left.jpg, horse_front_rear.jpg, horse_right.jpg) are looked for
@@ -63,6 +65,10 @@ NOTES_BOX = (LEFT_X, 50, 168, 138)  # x, top, width, height
 DIAGRAM_X, DIAGRAM_W = 392, 185
 AFTERCARE_BOX = (338, 634, 235, 190)
 BOTTOM = 18
+
+# Highlight colours for muscles marked on the diagrams.
+MARK_COLOURS = {"tension": colors.Color(0.84, 0.16, 0.16, alpha=0.45),
+                "sensitivity": colors.Color(0.56, 0.14, 0.67, alpha=0.45)}
 
 
 def _styles() -> dict:
@@ -129,18 +135,62 @@ def _fits(flowables: list, width: float, height: float) -> bool:
     return total <= height
 
 
-def _image(c, folder: Path, name: str, x: float, top: float, width: float, max_height: float) -> float:
-    """Draw a branding image scaled to `width` (or `max_height`), centred in the column. Returns its height,
-    or 0 if the image isn't there."""
+def _image(c, folder: Path, name: str, x: float, top: float, width: float, max_height: float) -> tuple:
+    """Draw a branding image scaled to `width` (or `max_height`), centred in the column. Returns its height and
+    where it was drawn (x, y, w, h), or (0, None) if the image isn't there."""
     path = next((p for p in (folder / name, PACKAGE_BRANDING / name) if p.exists()), None)
     if not path:
-        return 0
+        return 0, None
     img = ImageReader(str(path))
     iw, ih = img.getSize()
     scale = min(width / iw, max_height / ih)
     w, h = iw * scale, ih * scale
-    c.drawImage(img, x + (width - w) / 2, PAGE_H - top - h, w, h, mask="auto")
-    return h
+    box = (x + (width - w) / 2, PAGE_H - top - h, w, h)
+    c.drawImage(img, *box, mask="auto")
+    return h, box
+
+
+def _draw_marks(c, box: tuple, views: tuple[str, ...], marks: list[dict]) -> None:
+    """Shade the marked muscles on one diagram. Shapes are in percent of the image, measured from the top left."""
+    x0, y0, w, h = box
+    c.saveState()
+    for mark in marks:
+        colour = MARK_COLOURS.get(mark.get("finding"))
+        if not colour:
+            continue
+        c.setFillColor(colour)
+        for view in views:
+            for shape in shapes_for(view, mark.get("muscle", ""), mark.get("side", "both")):
+                if shape[0] == "ell":
+                    _, cx, cy, rx, ry = shape
+                    px, py, prx, pry = x0 + w * cx / 100, y0 + h * (1 - cy / 100), w * rx / 100, h * ry / 100
+                    c.ellipse(px - prx, py - pry, px + prx, py + pry, stroke=0, fill=1)
+                else:
+                    _, x1, y1, x2, y2, width = shape
+                    ax, ay = x0 + w * x1 / 100, y0 + h * (1 - y1 / 100)
+                    bx, by = x0 + w * x2 / 100, y0 + h * (1 - y2 / 100)
+                    length = math.hypot(bx - ax, by - ay)
+                    half = w * width / 200
+                    c.saveState()
+                    c.translate((ax + bx) / 2, (ay + by) / 2)
+                    c.rotate(math.degrees(math.atan2(by - ay, bx - ax)))
+                    c.ellipse(-length / 2 - half, -half, length / 2 + half, half, stroke=0, fill=1)
+                    c.restoreState()
+    c.restoreState()
+
+
+def _draw_legend(c, x: float, top: float, used: set[str]) -> None:
+    c.saveState()
+    c.setFont("Helvetica", 8)
+    for finding in ("tension", "sensitivity"):
+        if finding not in used:
+            continue
+        c.setFillColor(MARK_COLOURS[finding])
+        c.roundRect(x, PAGE_H - top - 7, 14, 7, 2, stroke=0, fill=1)
+        c.setFillColor(INK)
+        c.drawString(x + 18, PAGE_H - top - 6.5, finding.capitalize())
+        x += 70
+    c.restoreState()
 
 
 def render_evaluation_sheet(evaluation: dict, horse: dict, settings: Settings, out_path: Path) -> Path:
@@ -179,7 +229,7 @@ def render_evaluation_sheet(evaluation: dict, horse: dict, settings: Settings, o
             c.drawString(nx, PAGE_H - ntop - 16, "See notes over the page.")
             c.setFillColor(INK)
 
-        if not _image(c, branding, "logo.png", 196, 10, 180, 96):
+        if not _image(c, branding, "logo.png", 196, 10, 180, 96)[0]:
             c.setFont("Helvetica-Bold", 14)
             c.drawCentredString(PAGE_W / 2, PAGE_H - 70, settings.business_name)
         c.setFont("Helvetica", 10.5)
@@ -207,10 +257,18 @@ def render_evaluation_sheet(evaluation: dict, horse: dict, settings: Settings, o
             c.drawString(lx + 4, PAGE_H - top + 1, value)
         c.setFillColor(INK)
 
+        marks = fields.get("diagram_marks") or []
         top = 168
-        top += _image(c, branding, "horse_left.jpg", DIAGRAM_X, top, DIAGRAM_W, 150)
-        top += _image(c, branding, "horse_front_rear.jpg", DIAGRAM_X + 10, top - 4, DIAGRAM_W - 20, 186)
-        _image(c, branding, "horse_right.jpg", DIAGRAM_X, top - 4, DIAGRAM_W, 638 - top)
+        for name, views, dx, gap, max_h in (("horse_left.jpg", ("L",), 0, 0, 150),
+                                            ("horse_front_rear.jpg", ("F", "B"), 10, -4, 186),
+                                            ("horse_right.jpg", ("R",), 0, -4, None)):
+            h, box = _image(c, branding, name, DIAGRAM_X + dx, top + gap, DIAGRAM_W - 2 * dx,
+                            max_h or 618 - top)
+            if box and marks:
+                _draw_marks(c, box, views, marks)
+            top += h + gap
+        if marks and top > 168:
+            _draw_legend(c, DIAGRAM_X + 25, min(top + 2, 624), {m.get("finding") for m in marks})
 
         if doc.pageTemplate.id == "first_with_box":
             bx, btop, bw, bh = AFTERCARE_BOX

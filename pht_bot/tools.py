@@ -14,6 +14,7 @@ from typing import Any
 from .actions import ActionQueue
 from .config import Settings
 from .db import Database, pence_to_str, pounds_to_pence
+from .diagram_map import FINDINGS, MUSCLES, SIDES
 from .evaluation_sheet import FIELD_LABELS, render_evaluation_sheet
 from .pdfs import render_invoice, render_rehab
 
@@ -202,6 +203,16 @@ TOOLS: list[dict] = [
          **{key: _str(EVALUATION_FIELD_HINTS.get(key, label)) for key, label in FIELD_LABELS.items()},
          "dictation": _str("The owner's dictated words, exactly as received, kept on file with the sheet. "
                            "When revising, only the new dictation"),
+         "diagram_marks": {
+             "type": "array",
+             "description": "Muscles to highlight on the horse diagrams, from every finding on the sheet so far: "
+                            "tension (tight, tension, restricted, hypertonic) or sensitivity (sensitive, reactive, "
+                            "sore, tender). Always pass the complete list, as it replaces the previous one. Use "
+                            "side 'both' only for a midline area or when no side was said.",
+             "items": _obj({"muscle": {"type": "string", "enum": list(MUSCLES)},
+                            "side": {"type": "string", "enum": list(SIDES)},
+                            "finding": {"type": "string", "enum": list(FINDINGS)}},
+                           ["muscle", "side", "finding"])},
          "show_pdf": {"type": "boolean",
                       "description": "Show the draft PDF in the chat (default true). Use false while the owner is "
                                      "still dictating the session step by step"},

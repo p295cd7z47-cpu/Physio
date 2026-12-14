@@ -276,6 +276,7 @@ async def test_evaluation_sheet_needs_a_horse(env):
 
 
 def test_evaluation_sheet_layouts(env, tmp_path):
+    from pht_bot.diagram_map import FINDINGS, MUSCLES, SIDES
     from pht_bot.evaluation_sheet import render_evaluation_sheet
 
     def pages(fields):
@@ -293,6 +294,8 @@ def test_evaluation_sheet_layouts(env, tmp_path):
         Image.new("RGB", (300, 260), "white").save(branding / name)
     assert pages({}) == 1
     assert pages({"aftercare": "- Walk only", "physio_evaluation": "- Massage"}) == 1
+    marks = [{"muscle": m, "side": side, "finding": f} for m in MUSCLES for side in SIDES for f in FINDINGS]
+    assert pages({"diagram_marks": marks}) == 1  # every muscle, side and colour draws
     long = "\n".join(f"- Finding {i}, with a fairly long description of what was felt" for i in range(60))
     assert pages({"physio_evaluation": long, "aftercare": long, "owner_notes": long}) >= 2
 
