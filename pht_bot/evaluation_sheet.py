@@ -161,7 +161,14 @@ def _draw_marks(c, box: tuple, views: tuple[str, ...], marks: list[dict]) -> Non
         c.setFillColor(colour)
         for view in views:
             for shape in shapes_for(view, mark.get("muscle", ""), mark.get("side", "both")):
-                if shape[0] == "ell":
+                if shape[0] == "poly":
+                    path = c.beginPath()
+                    for i, (px, py) in enumerate(shape[1]):
+                        point = (x0 + w * px / 100, y0 + h * (1 - py / 100))
+                        path.moveTo(*point) if i == 0 else path.lineTo(*point)
+                    path.close()
+                    c.drawPath(path, stroke=0, fill=1)
+                elif shape[0] == "ell":
                     _, cx, cy, rx, ry = shape
                     px, py, prx, pry = x0 + w * cx / 100, y0 + h * (1 - cy / 100), w * rx / 100, h * ry / 100
                     c.ellipse(px - prx, py - pry, px + prx, py + pry, stroke=0, fill=1)
