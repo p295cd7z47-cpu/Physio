@@ -203,12 +203,12 @@ TOOLS: list[dict] = [
          "dictation": _str("The owner's dictated words, exactly as received, kept on file with the sheet. "
                            "When revising, only the new dictation"),
      })},
-    {"name": "send_evaluation_sheet",
-     "description": "Prepare an email to the horse's owner with a finished Client Evaluation Sheet PDF attached, "
-                    "and file the PDF in the horse's Google Drive folder. Only use once the owner has said the "
-                    "draft is right. The owner approves the email before it is sent.",
-     "input_schema": _obj({"evaluation_id": _int("Evaluation sheet id"),
-                           "email_message": _str("Short covering email body")}, ["evaluation_id"])},
+    {"name": "finish_evaluation_sheet",
+     "description": "Finish a Client Evaluation Sheet once the owner says the draft is right: the final PDF is "
+                    "sent to the owner (the business) in this chat and to the business's own email address, and "
+                    "filed in the horse's Google Drive folder. Evaluation sheets are never sent to clients or "
+                    "anyone else; the owner forwards them personally.",
+     "input_schema": _obj({"evaluation_id": _int("Evaluation sheet id")}, ["evaluation_id"])},
 
     {"name": "send_email",
      "description": "Prepare an email from the business address. The owner sees it and approves before it is "
@@ -717,8 +717,8 @@ class Toolbox:
         columns = {"appointment_id": appointment_id} if appointment_id else {}
         if evaluation_id:
             ev = self._evaluation(evaluation_id)
-            if ev["status"] == "sent":
-                raise ToolError(f"Sheet {evaluation_id} has already been sent. Draft a new one instead.")
+            if ev["status"] == "final":
+                columns["status"] = "draft"  # changed after finishing: finish it again to file the new version
             if horse_id and horse_id != ev["horse_id"]:
                 self._horse(horse_id)
                 columns["horse_id"] = horse_id
@@ -748,31 +748,28 @@ class Toolbox:
             msg += " No vet consent is recorded for this horse."
         return msg
 
-    async def t_send_evaluation_sheet(self, evaluation_id: int, email_message: str | None = None) -> str:
+    async def t_finish_evaluation_sheet(self, evaluation_id: int) -> str:
+        """Evaluation sheets only ever go to the business itself – never to a client."""
         ev = self._evaluation(evaluation_id)
         horse = self._horse(ev["horse_id"])
-        if not horse["owner_email"]:
-            raise ToolError(f"No email address for {horse['owner_name']}. Add one with update_owner first.")
-        if self.db.has_pending_ref(f"evaluation_email:{evaluation_id}"):
-            raise ToolError(f"An email with sheet {evaluation_id} is already waiting for approval.")
         path = self._render_evaluation(ev, horse)
         drive_id = await self._drive_upload(path, *self._horse_folder(horse), "Reports")
-        if drive_id:
-            self.db.update_evaluation(evaluation_id, drive_file_id=drive_id)
-        first = horse["owner_name"].split(" ")[0]
-        visit = date.fromisoformat(ev["visit_date"])
-        body = email_message.strip() if email_message else (
-            f"Hi {first},\n\nThank you for having me out to see {horse['name']} on {visit.strftime('%-d %B')}. "
-            "Please find attached their evaluation sheet, including the after care we talked about. Do get in "
-            "touch if you have any questions, or if anything changes.")
-        if not body.rstrip().endswith(self.settings.business_name):
-            body += f"\n\nBest wishes,\n{self._sign_off()}"
-        subject = f"{horse['name']} – evaluation sheet {visit.strftime('%-d %b %Y')}"
-        aid = self.queue.queue_email(horse["owner_email"], subject, body, [path],
-                                     after=[{"type": "evaluation_sent", "evaluation_id": evaluation_id}],
-                                     ref=f"evaluation_email:{evaluation_id}")
-        return (f"Email #{aid} with {horse['name']}'s evaluation sheet prepared for {horse['owner_name']}. "
-                "Waiting for the owner to tap Send.")
+        self.db.update_evaluation(evaluation_id, status="final", drive_file_id=drive_id)
+        self.files_to_show.append((path, f"Final evaluation sheet for {horse['name']} (#{evaluation_id})"))
+        done = ["final PDF is shown to the owner here", "filed in Google Drive" if drive_id else None]
+        own = self.settings.business_email
+        if own and self.google:
+            visit = date.fromisoformat(ev["visit_date"]).strftime("%-d %b %Y")
+            try:
+                await asyncio.to_thread(
+                    self.google.send_email, own, f"{horse['name']} – evaluation sheet {visit}",
+                    f"{horse['name']}'s evaluation sheet ({horse['owner_name']}), {visit}, is attached.", [path])
+                done.append(f"emailed to the business's own address ({own})")
+            except Exception as exc:
+                log.exception("Emailing evaluation sheet to the business failed")
+                done.append(f"couldn't email it to {own}: {exc}")
+        return (f"Evaluation sheet #{evaluation_id} for {horse['name']} finished: "
+                + "; ".join(d for d in done if d) + ". It has not been sent to the client.")
 
     # ---- email & text ----------------------------------------------------
     async def t_send_email(self, to: str, subject: str, body: str, upload_ids: list[int] | None = None,

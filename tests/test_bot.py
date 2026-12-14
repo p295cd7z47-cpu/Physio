@@ -238,20 +238,26 @@ async def test_evaluation_sheet_from_dictation(env):
     assert ev["dictation"].endswith("pelvis level") and ev["dictation"].startswith("bellas")
     assert len(env.tools.take_files_to_show()) == 1
 
-    out = await env.tools.run("send_evaluation_sheet", {"evaluation_id": 1})
-    assert "Waiting for the owner" in out
+    out = await env.tools.run("finish_evaluation_sheet", {"evaluation_id": 1})
+    assert "not been sent to the client" in out
+    assert env.db.list_pending() == []  # nothing queued for a client
+    assert [m["to"] for m in env.google.sent] == ["hello@example.co.uk"]  # only the business's own address
+    assert env.google.sent[0]["attachments"][0].endswith("evaluation_1.pdf")
     assert env.google.uploads[-1][1].endswith("Bella (#1)/Reports")
-    with pytest.raises(ToolError):  # no second copy while one is waiting
-        await env.tools.run("send_evaluation_sheet", {"evaluation_id": 1})
-    action = env.db.list_pending()[0]
-    assert action["payload"]["to"] == "sarah@example.com"
-    assert action["payload"]["attachments"][0].endswith("evaluation_1.pdf")
-    assert env.db.get_evaluation(1)["status"] == "draft"
-    await env.queue.approve(action["id"])
-    assert env.db.get_evaluation(1)["status"] == "sent"
+    assert "Final" in env.tools.take_files_to_show()[0][1]
+    assert env.db.get_evaluation(1)["status"] == "final"
     assert env.db.horse_history(env.horse_id)["evaluation_sheets"][0]["fields"]["pelvis"] == "Level"
-    with pytest.raises(ToolError):  # sent sheets aren't edited
-        await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "pelvis": "x"})
+
+    # A correction after finishing puts it back to draft.
+    await env.tools.run("draft_evaluation_sheet", {"evaluation_id": 1, "pelvis": "Slightly low on the right"})
+    assert env.db.get_evaluation(1)["status"] == "draft"
+
+
+def test_evaluation_sheets_cannot_go_to_clients():
+    names = {t["name"] for t in TOOLS}
+    assert "finish_evaluation_sheet" in names and "send_evaluation_sheet" not in names
+    finish = next(t for t in TOOLS if t["name"] == "finish_evaluation_sheet")
+    assert set(finish["input_schema"]["properties"]) == {"evaluation_id"}  # no recipient can be given
 
 
 async def test_evaluation_sheet_needs_a_horse(env):

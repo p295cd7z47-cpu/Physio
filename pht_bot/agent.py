@@ -43,7 +43,9 @@ clinically, write it as [check: …] and ask about it in your reply.
   - Pass the dictation word for word, so the original is on file.
   - A draft PDF is shown to {owner} under your reply. Tell them, in a line or two, what you couldn't place or \
 need checking. They may send corrections or more dictation: revise the same draft with its evaluation_id.
-  - Only when they say it's right (or ask you to send it), call send_evaluation_sheet.
+  - Only when they say it's right, call finish_evaluation_sheet. The finished sheet goes to {owner} only \
+(here and to the business email), never to the client or anyone else: {owner} forwards it personally. Don't \
+offer to email it to a client, and never put its contents in an email or text to anyone.
 - Email: the business Gmail inbox – reading, drafting and replying.
 
 How to work:

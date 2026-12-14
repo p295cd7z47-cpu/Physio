@@ -9,7 +9,7 @@ A private Telegram bot for running an equine physiotherapy practice. You message
 - **Sends appointment reminders**: every evening it prepares reminder texts for tomorrow's appointments.
 - **Files report sheets**: send a photo of a paper sheet and it types it up and files the photo in the horse's Drive folder.
 - **Handles rehab programmes**: keeps a library of templates, personalises one for a horse, and emails it as a PDF.
-- **Fills in your Client Evaluation Sheet**: talk it through after a visit and it puts what you said on your own evaluation form (owner notes, static and dynamic evaluation, physio evaluation, after care). You check the PDF in Telegram, then it emails it to the owner and files it in the horse's Drive folder.
+- **Fills in your Client Evaluation Sheet**: talk it through after a visit and it puts what you said on your own evaluation form (owner notes, static and dynamic evaluation, physio evaluation, after care). You check the PDF in Telegram. When it's final, it comes to you in Telegram and to your own email, and is filed in the horse's Drive folder. **Evaluation sheets are never sent to clients by the bot**; you forward them yourself.
 - **Handles email**: reads the business inbox, and drafts and sends emails and replies.
 
 **Nothing goes to a client without your OK.** Every email and text appears in Telegram with **✅ Send** and **✖️ Cancel** buttons.

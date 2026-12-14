@@ -87,7 +87,5 @@ class ActionQueue:
             elif kind == "rehab_sent":
                 self.db.record_rehab_sent(step["horse_id"], step["title"], step["content"],
                                           step.get("template_id"))
-            elif kind == "evaluation_sent":
-                self.db.update_evaluation(step["evaluation_id"], status="sent", sent_at=now_iso())
             elif kind == "appointment_reminder":
                 self.db.update_appointment(step["appointment_id"], reminder_sent_at=now_iso())

@@ -116,7 +116,6 @@ CREATE TABLE IF NOT EXISTS evaluations (
     status TEXT NOT NULL DEFAULT 'draft',
     pdf_path TEXT,
     drive_file_id TEXT,
-    sent_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
@@ -411,7 +410,7 @@ class Database:
     # ---- client evaluation sheets ----------------------------------------
     # `fields` holds the filled-in parts of the sheet, keyed as in evaluation_sheet.FIELD_LABELS.
     EVALUATION_COLUMNS = ("horse_id", "appointment_id", "visit_date", "dictation", "status", "pdf_path",
-                          "drive_file_id", "sent_at")
+                          "drive_file_id")
 
     def add_evaluation(self, horse_id: int, visit_date: str, fields: dict | None = None, **values: Any) -> int:
         row = {k: v for k, v in values.items() if k in self.EVALUATION_COLUMNS}
@@ -445,7 +444,7 @@ class Database:
                 "ORDER BY visit_date DESC LIMIT 10", (horse_id,)),
             "evaluation_sheets": [
                 {**row, "fields": json.loads(row["fields"] or "{}")} for row in self._all(
-                    "SELECT id, visit_date, status, sent_at, fields FROM evaluations "
+                    "SELECT id, visit_date, status, fields FROM evaluations "
                     "WHERE horse_id = ? ORDER BY visit_date DESC, id DESC LIMIT 10", (horse_id,))],
             "rehab_sent": self._all(
                 "SELECT id, title, sent_at FROM rehab_sent WHERE horse_id = ? ORDER BY sent_at DESC LIMIT 10",
