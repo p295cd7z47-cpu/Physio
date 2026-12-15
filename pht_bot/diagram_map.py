@@ -61,9 +61,13 @@ MUSCLES: dict[str, dict] = {
         "R": {"right": [("poly", [(58, 38), (59.5, 41.5), (63, 45.5), (66.5, 49.5), (65, 54), (62, 55.5), (59, 55.5),
                                   (57.8, 52), (57.6, 45)])]},
     },
+    # From the point of the shoulder (supraglenoid tubercle) down the front of the humerus to just below and in
+    # front of the elbow (radial tuberosity). It lies deep to brachiocephalicus, so this marks where it sits beneath.
     "biceps brachii": {
-        "L": {"left": [("poly", [(30.5, 49.5), (33, 50.5), (34.5, 54), (33.8, 57.5), (32, 57), (30.6, 53)])]},
-        "R": {"right": [("poly", [(68.5, 49.5), (66, 50.5), (64.8, 54), (65.5, 57.5), (67.3, 57), (68.6, 53)])]},
+        "L": {"left": [("poly", [(27.8, 45.5), (29.8, 46.5), (31.5, 50), (33.5, 54), (34, 57.5), (32.5, 57.8),
+                                 (30, 54), (28.2, 50)])]},
+        "R": {"right": [("poly", [(71.8, 47), (70, 48), (68.5, 50.5), (66.6, 54), (66.3, 57.5), (68, 57.3),
+                                  (70.8, 54), (72.3, 50)])]},
     },
     "pectorals": {
         "L": {"left": [("ell", 30, 52, 3, 6)]},
