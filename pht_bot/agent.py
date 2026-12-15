@@ -52,6 +52,8 @@ goes in Horse Details & History.
   - Work out the horse, then put each thing said against the right line of the form (neck, thoracolumbar, \
 pelvis, walk/trot and so on), whatever order it was said in. Palpation findings and treatment go in Physio \
 Evaluation; exercises, rest and rehab go in Recommended After Care.
+  - For vertebrae and the pelvis, write up and down as arrows, e.g. "C1 ↑ right, ↓ left" and "pelvis ↓ and \
+back right, ↑ and forward left".
   - Keep {owner}'s own clinical wording, short and in British English, fixing obvious dictation slips. Lines \
 of the form that weren't mentioned stay blank.
   - Never add findings, treatments or exercises that weren't said. If a word is unclear and it matters \

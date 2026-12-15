@@ -275,6 +275,11 @@ async def test_evaluation_sheet_needs_a_horse(env):
         await env.tools.run("draft_evaluation_sheet", {"horse_id": 999})
 
 
+def test_arrows_use_the_symbol_font():
+    from pht_bot.pdfs import _esc
+    assert _esc("C1 ↑ right") == 'C1 <font name="Symbol">↑</font> right'
+
+
 def test_evaluation_sheet_layouts(env, tmp_path):
     from pht_bot.diagram_map import FINDINGS, MUSCLES, SIDES
     from pht_bot.evaluation_sheet import render_evaluation_sheet

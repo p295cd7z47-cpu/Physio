@@ -26,9 +26,16 @@ def _styles():
     }
 
 
+ARROWS = "↑↓←→"
+
+
 def _esc(text: str | None) -> str:
     text = text or ""
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br/>")
+    # Helvetica has no arrows; the built-in Symbol font does.
+    for arrow in ARROWS:
+        text = text.replace(arrow, f'<font name="Symbol">{arrow}</font>')
+    return text
 
 
 def _fmt_date(iso: str) -> str:
